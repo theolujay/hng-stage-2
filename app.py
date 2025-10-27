@@ -35,7 +35,7 @@ async def get_exchange_rate(max_retries: int = 3, delay: float = 2.0):
         try:
             async with AsyncClient(timeout=timeout) as client:
                 r = await client.get('https://open.er-api.com/v6/latest/USD')
-                r.raise_for_stajtus()
+                r.raise_for_status()
                 return r.json()
         except (ConnectTimeout, RequestError) as e:
             logger.error(f"Attempt {attempt} failed: {type(e).__name__} - {e}")
@@ -60,7 +60,8 @@ def generate_summary_image(db: Session):
     try:
         font = ImageFont.truetype("arial.ttf", 20)
         title_font = ImageFont.truetype("arial.ttf", 30)
-    except IOError:
+    except Exception as e:
+        logger.warning(f"Could not load font: {e}. Using default font.")
         font = ImageFont.load_default()
         title_font = ImageFont.load_default()
 
@@ -156,14 +157,14 @@ def get_summary_image():
 def get_country(name: str, db: Session = Depends(get_db)):
     country = db.query(Country).filter(Country.name == name).first()
     if not country:
-        raise HTTPException(status_code=404, detail="Country not found")
+        raise HTTPException(status_code=404, detail={"error": "Country not found"})
     return country
 
 @app.delete("/countries/{name}")
 def delete_country(name: str, db: Session = Depends(get_db)):
     country = db.query(Country).filter(Country.name == name).first()
     if not country:
-        raise HTTPException(status_code=404, detail="Country not found")
+        raise HTTPException(status_code=404, detail={"error": "Country not found"})
     db.delete(country)
     db.commit()
     return {"message": f"Country {name} deleted successfully."}
@@ -174,5 +175,5 @@ def get_status(db: Session = Depends(get_db)):
     last_refreshed = db.query(Country).order_by(desc(Country.last_refreshed_at)).first()
     return {
         "total_countries": total_countries,
-        "last_refreshed_at": last_refreshed.last_refreshed_at if last_refreshed else None
+        "last_refreshed_at": last_refreshed.last_refreshed_at.isoformat() if last_refreshed else None
     }
